@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ALS-009 BLE Panel</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 24px auto; padding: 0 16px; background: #111; color: #eee; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+    button, input[type="text"] { padding: 10px 14px; border-radius: 8px; border: 1px solid #333; background: #1e1e1e; color: #fff; }
+    button { cursor: pointer; }
+    input[type="color"] { width: 64px; height: 42px; border: none; background: none; }
+    pre { background: #000; padding: 12px; border-radius: 8px; font-size: 12px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h2>Управление подсветкой (ALS-009)</h2>
+
+  <div class="row">
+    <input id="serviceUuid" type="text" value="0000fff0-0000-1000-8000-00805f9b34fb" style="flex:1" />
+    <input id="charUuid" type="text" value="0000fff3-0000-1000-8000-00805f9b34fb" style="flex:1" />
+  </div>
+
+  <div class="row">
+    <button id="connect">Подключить</button>
+    <button id="onBtn">Вкл</button>
+    <button id="offBtn">Выкл</button>
+  </div>
+
+  <div class="row">
+    <input id="color" type="color" value="#ff5500" />
+    <button id="sendColor">Применить цвет</button>
+  </div>
+
+  <div class="row">
+    <button onclick="setPreset(255, 110, 20)">Закат</button>
+    <button onclick="setPreset(0, 240, 255)">Неон</button>
+    <button onclick="setPreset(255, 220, 170)">Тёплый</button>
+  </div>
+
+  <pre id="log"></pre>
+
+  <script>
+    let writeChar = null;
+    const log = (msg) => {
+      const el = document.getElementById('log');
+      el.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+    };
+
+    async function sendRaw(bytes) {
+      if (!writeChar) return log('Сначала нажми «Подключить».');
+      const data = new Uint8Array(bytes);
+      if (writeChar.writeValueWithoutResponse) {
+        await writeChar.writeValueWithoutResponse(data);
+      } else {
+        await writeChar.writeValue(data);
+      }
+      log('TX: ' + [...data].map(b => b.toString(16).padStart(2, '0')).join(' '));
+    }
+
+    // Порядок каналов GRB для контроллера ALS-009
+    function makeRgbPacket(r, g, b) {
+      return [0x7e, 0x00, 0x05, 0x03, g, r, b, 0x00, 0xef];
+    }
+
+    async function setPreset(r, g, b) {
+      document.getElementById('color').value =
+        '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+      await sendRaw(makeRgbPacket(r, g, b));
+    }
+
+    document.getElementById('connect').onclick = async () => {
+      try {
+        const serviceUuid = document.getElementById('serviceUuid').value.trim();
+        const charUuid = document.getElementById('charUuid').value.trim();
+
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [serviceUuid]
+        });
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService(serviceUuid);
+        writeChar = await service.getCharacteristic(charUuid);
+        log('Подключено: ' + (device.name || device.id));
+      } catch (e) {
+        log('Ошибка: ' + e.message);
+      }
+    };
+
+    document.getElementById('sendColor').onclick = async () => {
+      const hex = document.getElementById('color').value.slice(1);
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      await sendRaw(makeRgbPacket(r, g, b));
+    };
+
+    document.getElementById('onBtn').onclick = () => sendRaw([0x7e, 0x00, 0x04, 0xf0, 0x00, 0x01, 0xff, 0x00, 0xef]);
+    document.getElementById('offBtn').onclick = () => sendRaw([0x7e, 0x00, 0x04, 0x00, 0x00, 0x00, 0xff, 0x00, 0xef]);
+  </script>
+</body>
+</html>
